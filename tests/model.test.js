@@ -5,7 +5,8 @@ const page = {id:'a'.repeat(24)+'-1',position:0,offset:0,text:'本文。',parts:
 test('検索で全角、半角、かなを正規化する',()=>assert.equal(normalize(' ﾅﾂﾒ Ａ '),'なつめa'));
 test('長文の境界でのみページ送りできる',()=>{
   assert.equal(canTurn(100,200,1),false);
-  assert.equal(canTurn(199,200,1),true);
+  assert.equal(canTurn(199,200,1),false);
+  assert.equal(canTurn(200,200,1),true);
   assert.equal(canTurn(100,200,-1),false);
   assert.equal(canTurn(0,200,-1),true);
 });

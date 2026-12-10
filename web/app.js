@@ -77,7 +77,9 @@ function cover(meta) {
 }
 function card(meta) {
   const item = button('',() => details(meta),'card');
-  item.append(cover(meta),H('span','約' + meta.minutes + '分','muted'));
+  item.append(cover(meta));
+  if (meta.subtitle) item.append(H('span',meta.subtitle,'muted'));
+  item.append(H('span',[meta.orthography,'約' + meta.minutes + '分'].filter(Boolean).join(' · '),'muted'));
   if (state.books[meta.id]) {
     const value = percent(state.books[meta.id]);
     const progress = H('progress');
@@ -144,7 +146,9 @@ function details(meta) {
   function row(label, value) {
     if (value) bibli.append(H('dt',label),H('dd',value));
   }
+  row('副題',meta.subtitle);
   row('著者',meta.author);
+  row('文字遣い',meta.orthography);
   row('関係者',meta.people.filter(p => p.role !== '著者').map(p => p.name + '（' + p.role + '）').join('、'));
   row('作品情報',`約${meta.minutes}分 · ${meta.chars.toLocaleString()}文字 · ${meta.count.toLocaleString()}文 · 進捗${percent(saved)}%`);
   row('公開日',meta.published);
@@ -579,7 +583,7 @@ async function boot(restore) {
   try {
     catalogItems=await catalog();
     byId=new Map(catalogItems.map(meta=>[meta.id,meta]));
-    searchIndex=catalogItems.map(meta=>({meta,key:[meta.title,meta.reading,...meta.people.flatMap(p=>[p.name,p.reading])].map(normalize).join('\n')}));
+    searchIndex=catalogItems.map(meta=>({meta,key:[meta.title,meta.reading,meta.subtitle,meta.subtitleReading,...meta.people.flatMap(p=>[p.name,p.reading])].filter(Boolean).map(normalize).join('\n')}));
     const unread=catalogItems.filter(meta=>!state.books[meta.id]);
     const pool=[...(unread.length>=3?unread:catalogItems)];
     for(let i=0;i<Math.min(3,pool.length);i++){

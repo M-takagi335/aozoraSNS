@@ -2,7 +2,7 @@ export const defaults = Object.freeze({ vertical: true, serif: true, size: 24, t
 export const empty = () => ({ version: 1, last: null, books: {}, quotes: {}, favorites: [], days: {}, settings: { ...defaults } });
 export const normalize = text => text.normalize('NFKC').toLowerCase().replace(/[ァ-ヶ]/g, c => String.fromCharCode(c.charCodeAt(0) - 96)).replace(/\s/g, '');
 export const percent = book => book?.finished ? 100 : book ? Math.min(99, Math.floor((book.position + 1) / book.total * 100)) : 0;
-export const canTurn = (offset, end, direction) => direction > 0 ? end - offset <= 1 : offset <= 1;
+export const canTurn = (offset, end, direction) => direction > 0 ? end - offset <= .5 : offset <= .5;
 export function locate(pages, saved) {
   if (!saved) return 0;
   if (pages[saved.position]?.id === saved.id && pages[saved.position]?.text === saved.text && pages[saved.position]?.offset === saved.offset) return saved.position;

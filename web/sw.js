@@ -19,7 +19,7 @@ self.addEventListener('fetch', event => {
   if (event.request.mode === 'navigate') {
     event.respondWith((async () => {
       const cache = await caches.open(SHELL);
-      const key = new URL(event.request.mode === 'navigate' ? './' : path,ROOT);
+      const key = new URL('./',ROOT);
       try {
         const response = await fetch(event.request);
         if (response.ok) {

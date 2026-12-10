@@ -211,12 +211,13 @@ def book(rows, source):
     chars = sum(len(re.sub(r'\s', '', page['text'])) for page in pages)
     meta = {'id': get('作品ID'), 'title': get('作品名'), 'reading': get('作品名読み'),
             'author': '、'.join(person['name'] for person in authors), 'people': people,
+            'subtitle': get('副題'), 'subtitleReading': get('副題読み'), 'orthography': get('文字遣い種別'),
             'chars': chars, 'count': len(pages), 'minutes': max(1, (chars+399)//400),
             'classification': get('分類番号'), 'published': get('公開日'),
             'updated': get('最終更新日'), 'card': get('図書カードURL'),
             'url': url}
     body = {'id': meta['id'], 'pages': pages, 'notes': notes,
-            'bibliography': bibliography, 'base': get('底本名1'),
+            'bibliography': bibliography, 'base': '\n'.join(filter(None, (get('底本名1'), get('底本名2')))),
             'input': get('入力者'), 'proof': get('校正者')}
     return meta, body
 
