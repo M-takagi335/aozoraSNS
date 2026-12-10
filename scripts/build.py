@@ -8,12 +8,12 @@ import json
 import os
 import re
 import shutil
+import tempfile
 import zipfile
 from collections import defaultdict
 from html.parser import HTMLParser
 from pathlib import Path
-from urllib.request import urlopen
-from sources import Source, gaiji_character, inline_parts, mirror, text_parts
+from sources import DownloadError, Source, gaiji_character, inline_parts, mirror, text_parts
 
 ROOT = Path(__file__).resolve().parent.parent
 CSV = 'https://www.aozora.gr.jp/index_pages/list_person_all_extended_utf8.zip'
@@ -256,8 +256,51 @@ def book(rows, source):
             'input': get('入力者'), 'proof': get('校正者')}
     return meta, body
 
-def build(source, csv_raw, out, previous=None, minimum=10000):
+def previous_work(work_id, meta, previous, snapshot, snapshot_index, destination):
+    name = f'works/{work_id}.gz'
+    file = previous.parent / name if previous else None
+    try:
+        if file and file.is_file():
+            packed = file.read_bytes()
+        elif snapshot and snapshot_index.get(work_id) == meta:
+            packed = snapshot.read(name)
+        else:
+            raise FileNotFoundError(name)
+        body = json.loads(gzip.decompress(packed))
+        if body['id'] != work_id or len(body['pages']) != meta['count'] or not body['pages']:
+            raise ValueError('前回の本文が作品一覧と一致しません')
+    except (OSError, EOFError, ValueError, KeyError, zipfile.BadZipFile) as error:
+        raise RuntimeError(f'公開済み作品 {work_id} の前回本文を再利用できません') from error
+    destination.write_bytes(packed)
+    return body
+
+
+def save_snapshot(data, path):
+    # Publish the catalogue and its matching bodies together for the next build.
+    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as temporary:
+        tmp = Path(temporary.name)
+        temporary.close()
+        try:
+            with zipfile.ZipFile(tmp, 'w') as archive:
+                archive.write(data / 'catalog.json', 'catalog.json')
+                for file in sorted((data / 'works').glob('*.gz')):
+                    archive.write(file, f'works/{file.name}')
+            os.replace(tmp, path)
+        finally:
+            tmp.unlink(missing_ok=True)
+
+
+def build(source, csv_raw, out, previous=None, minimum=10000, snapshot=None):
     rows = catalogue(csv_raw)
+    snapshot_index = ({entry['id']: entry for entry in json.loads(snapshot.read('catalog.json'))}
+                      if snapshot else {})
+    previous_index = dict(snapshot_index)
+    if previous and previous.exists():
+        previous_index.update({entry['id']: entry for entry in json.loads(previous.read_bytes())})
+    missing = previous_index.keys() - rows.keys()
+    if missing:
+        raise RuntimeError(f'公式一覧に公開済み作品がありません ({len(missing)} works): '
+                           + ', '.join(sorted(missing)[:10]))
     staging = out.with_name(out.name + '.staging')
     if staging.exists():
         shutil.rmtree(staging)
@@ -271,30 +314,30 @@ def build(source, csv_raw, out, previous=None, minimum=10000):
     worker.write_text(worker.read_text(encoding='utf-8').replace('shiori-shell-v1', 'shiori-shell-' + shell.hexdigest()[:16]),encoding='utf-8')
     (staging / 'data' / 'works').mkdir(parents=True)
     index, exclusions = [], []
-    previous_ids = set()
-    if previous and previous.exists():
-        previous_ids = {entry['id'] for entry in json.loads(previous.read_text(encoding='utf-8'))}
     for work_id, group in sorted(rows.items()):
         reason = rights(group)
         if reason:
             exclusions.append({'id': work_id, 'reason': reason})
             continue
-        try:
-            if not work_id.isascii() or not work_id.isdigit():
-                raise ValueError('invalid work ID')
-            meta, body = book(group, source)
-        except (ValueError, FileNotFoundError) as error:
-            if work_id in previous_ids:
-                raise RuntimeError(f'Previously published work {work_id} failed conversion') from error
-            exclusions.append({'id': work_id, 'reason': str(error)})
+        if not work_id.isascii() or not work_id.isdigit():
+            exclusions.append({'id': work_id, 'reason': 'invalid work ID'})
             continue
-        packed = json.dumps(body, ensure_ascii=False, separators=(',', ':')).encode()
-        (staging / 'data' / 'works' / f'{work_id}.gz').write_bytes(gzip.compress(packed, compresslevel=4, mtime=0))
+        destination = staging / 'data' / 'works' / f'{work_id}.gz'
+        try:
+            meta, body = book(group, source)
+        except (DownloadError, ValueError, FileNotFoundError, zipfile.BadZipFile) as error:
+            meta = previous_index.get(work_id)
+            if meta is None:
+                exclusions.append({'id': work_id, 'reason': str(error)})
+                continue
+            body = previous_work(work_id, meta, previous, snapshot, snapshot_index, destination)
+            exclusions.append({'id': work_id, 'reason': str(error), 'reused': True})
+        else:
+            packed = json.dumps(body, ensure_ascii=False, separators=(',', ':')).encode()
+            destination.write_bytes(gzip.compress(packed, compresslevel=4, mtime=0))
         if body['notes']:
             exclusions.append({'id': work_id, 'substitutions': body['notes']})
         index.append(meta)
-    if source.exhausted:
-        raise RuntimeError('The additional download budget was exhausted; rerun to continue from the cached files.')
     if len(index) < minimum:
         raise RuntimeError(f'Only {len(index)} works converted, minimum {minimum}')
     write_json(staging / 'data' / 'catalog.json', index)
@@ -319,15 +362,22 @@ def main():
     args.cache.mkdir(parents=True, exist_ok=True)
     texts = args.texts if args.source else args.texts or mirror(args.cache)
     source = Source(args.source, texts, args.cache / 'raw', 0 if args.mirror_only else args.max_online)
-    if args.csv:
-        raw = args.csv.read_bytes()
+    raw = (args.csv.read_bytes() if args.csv else
+           source.downloader.read(CSV, 20_000_000, catalogue=True))
+    data = args.out / 'data'
+    snapshot_path = args.cache / 'previous-data.zip'
+    legacy_previous = args.cache / 'previous.json'
+    previous = args.previous or (data / 'catalog.json')
+    if not previous.exists() and legacy_previous.exists():
+        previous = legacy_previous
+    if snapshot_path.is_file():
+        with zipfile.ZipFile(snapshot_path) as snapshot:
+            build(source, raw, args.out, previous, snapshot=snapshot)
     else:
-        with urlopen(CSV, timeout=45) as response:
-            raw = response.read(20_000_000)
-    previous = args.cache / 'previous.json' if os.getenv('VERCEL') else args.out / 'data' / 'catalog.json'
-    build(source, raw, args.out, args.previous or previous)
+        build(source, raw, args.out, previous)
+    save_snapshot(data, snapshot_path)
     if os.getenv('VERCEL'):
-        shutil.copyfile(args.out / 'data' / 'catalog.json', previous)
+        shutil.copyfile(data / 'catalog.json', legacy_previous)
 
 if __name__ == '__main__':
     main()

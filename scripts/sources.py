@@ -1,13 +1,17 @@
 """Read official Aozora texts without crawling the whole production website."""
+import http.client
 import io
 import os
+import tempfile
 import re
 import subprocess
 import time
 import zipfile
+from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
 from pathlib import Path
 from urllib.parse import urlsplit
-from urllib.error import HTTPError
+from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
 OFFICIAL = 'https://github.com/aozorabunko/aozorabunko.git'
@@ -33,14 +37,85 @@ def mirror(cache):
         staging.rename(stable)
     return stable
 
+class DownloadError(Exception):
+    """An official file could not be retrieved."""
+
+
+class Downloader:
+    def __init__(self, request_limit):
+        self.remaining = request_limit
+        self.next_request = 0
+
+    def read(self, url, limit, *, catalogue=False):
+        request = Request(url, headers={
+            'User-Agent': 'aozoraSNS catalogue builder (GitHub: M-takagi335/aozoraSNS)',
+        })
+        for attempt in range(4):
+            delay = self.next_request - time.monotonic()
+            if delay > 60:
+                raise DownloadError('公式サイトの Retry-After により取得を見合わせています')
+            if not catalogue:
+                if self.remaining <= 0:
+                    raise DownloadError('公式サイトへの追加取得上限に達しました')
+                self.remaining -= 1
+            if delay > 0:
+                time.sleep(delay)
+            delay_after = .75
+            try:
+                with urlopen(request, timeout=60) as response:
+                    if urlsplit(response.geturl()).hostname not in HOSTS:
+                        raise DownloadError('公式サイト以外にリダイレクトされました')
+                    payload = response.read(limit + 1)
+                    if len(payload) > limit:
+                        raise DownloadError('ファイルサイズの上限を超過しました')
+                    return payload
+            except HTTPError as error:
+                with error:
+                    if error.code not in {408, 429, 500, 502, 503, 504}:
+                        raise DownloadError(f'公式サイトの取得に失敗しました (HTTP {error.code})') from error
+                    delay_after = max(2 ** attempt, retry_delay(error.headers.get('Retry-After') if error.headers else None))
+                    if attempt == 3:
+                        raise DownloadError(f'公式サイトの取得に失敗しました (HTTP {error.code})') from error
+            except (URLError, TimeoutError, ConnectionError, http.client.IncompleteRead) as error:
+                delay_after = 2 ** attempt
+                if attempt == 3:
+                    raise DownloadError('公式サイトの取得に失敗しました') from error
+            finally:
+                self.next_request = time.monotonic() + delay_after
+
+
+def retry_delay(value):
+    if not value:
+        return 0
+    try:
+        if value.isascii() and value.isdecimal():
+            return int(value)
+        date = parsedate_to_datetime(value)
+        if date.tzinfo is None:
+            date = date.replace(tzinfo=timezone.utc)
+        return max(0, (date - datetime.now(timezone.utc)).total_seconds())
+    except (TypeError, ValueError, OverflowError):
+        return 0
+
+
+def write_cache(path, payload):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as temporary:
+        tmp = Path(temporary.name)
+        try:
+            temporary.write(payload)
+            temporary.close()
+            os.replace(tmp, path)
+        finally:
+            tmp.unlink(missing_ok=True)
+
+
 class Source:
     def __init__(self, xhtml, texts, cache, request_limit):
         self.xhtml = xhtml
         self.texts = texts
         self.cache = cache
-        self.remaining = request_limit
-        self.exhausted = False
-        self.allow_uncached = request_limit > 0
+        self.downloader = Downloader(request_limit)
 
     def read(self, row):
         html = pathname(row.get('XHTML/HTMLファイルURL', ''), XHTML)
@@ -60,39 +135,20 @@ class Source:
         # Corrections sometimes preserve the URL; cache keys include the CSV revision.
         revision = re.sub(r'[^0-9-]', '', row.get('XHTML/HTMLファイル最終更新日' if html else 'テキストファイル最終更新日', ''))
         cache_file = self.cache / f'{Path(html or txt).name}.{revision}'
-        if cache_file.is_file():
-            payload = cache_file.read_bytes()
-        else:
-            if self.remaining <= 0:
-                self.exhausted = self.allow_uncached
-                raise FileNotFoundError('公式サイトへの追加取得上限に達しました')
-            self.remaining -= 1
-            time.sleep(.75)
-            try:
-                request = Request(official_url, headers={'User-Agent':'aozoraSNS catalogue builder (GitHub: M-takagi335/aozoraSNS)'})
-                with urlopen(request, timeout=15) as response:
-                    if urlsplit(response.geturl()).hostname not in HOSTS:
-                        raise ValueError('公式サイト以外にリダイレクトされました')
-                    payload = response.read(32_000_001)
-                    if len(payload) > 32_000_000:
-                        raise ValueError('本文サイズの上限を超過しました')
-            except HTTPError as error:
-                if error.code in {404, 410}:
-                    raise FileNotFoundError('公式サイトに本文がありません') from error
-                raise RuntimeError(f'公式サイトが取得を制限しています (HTTP {error.code})') from error
-            except OSError as error:
-                raise RuntimeError('公式サイトの本文取得に失敗しました') from error
-            self.cache.mkdir(parents=True, exist_ok=True)
-            tmp = cache_file.with_suffix(cache_file.suffix + '.tmp')
-            tmp.write_bytes(payload)
-            os.replace(tmp, cache_file)
+        cached = cache_file.is_file()
+        payload = (cache_file.read_bytes() if cached else
+                   self.downloader.read(official_url, 32_000_000))
         if html:
-            return 'html', payload, official_url
-        with zipfile.ZipFile(io.BytesIO(payload)) as archive:
-            files = [file for file in archive.infolist() if file.filename.lower().endswith('.txt')]
-            if len(files) != 1 or files[0].file_size > 32_000_000:
-                raise ValueError('公式テキストZIPの構造を確認できません')
-            return 'text', archive.read(files[0]), official_url
+            result = 'html', payload, official_url
+        else:
+            with zipfile.ZipFile(io.BytesIO(payload)) as archive:
+                files = [file for file in archive.infolist() if file.filename.lower().endswith('.txt')]
+                if len(files) != 1 or files[0].file_size > 32_000_000:
+                    raise ValueError('公式テキストZIPの構造を確認できません')
+                result = 'text', archive.read(files[0]), official_url
+        if not cached:
+            write_cache(cache_file, payload)
+        return result
 
 MARKUP = re.compile(r'※［＃[^］]*］(?:《[^》\n]+》)?|［＃[^］]*］|｜[^《\n]+《[^》\n]+》|[一-龯々〆ヵヶ]+《[^》\n]+》')
 DIVIDER = re.compile(r'(?m)^-{15,}\s*$')
