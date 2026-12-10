@@ -75,8 +75,8 @@ function cover(meta) {
   node.append(H('span',meta.title),H('small',meta.author));
   return node;
 }
-function card(meta) {
-  const item = button('',() => details(meta),'card');
+function card(meta, fromShelf = false) {
+  const item = button('',() => details(meta,fromShelf),'card');
   item.append(cover(meta));
   if (meta.subtitle) item.append(H('span',meta.subtitle,'muted'));
   item.append(H('span',[meta.orthography,'約' + meta.minutes + '分'].filter(Boolean).join(' · '),'muted'));
@@ -92,7 +92,7 @@ function card(meta) {
 }
 function grid(items) {
   const node = H('div',undefined,'grid');
-  node.append(...items.map(card));
+  node.append(...items.map(meta => card(meta)));
   return node;
 }
 function clear(title) {
@@ -124,7 +124,24 @@ function safeSource(value) {
   } catch {}
   return null;
 }
-function details(meta) {
+function removeFromShelf(meta, status) {
+  if (!confirm(`「${meta.title}」を本棚から削除しますか？
+読書記録と感想は残ります。作品を読み直すと本棚に戻ります。`)) return;
+  const updated = {...state, removedFromShelf:[...(state.removedFromShelf ?? []),meta.id],
+    last:state.last === meta.id ? null : state.last};
+  try {
+    writeState(updated);
+  } catch {
+    status.textContent = '本棚から削除できませんでした。端末の空き容量を確認してください。';
+    return;
+  }
+  state = updated;
+  dialog.close();
+  shelf();
+  main.querySelector('[aria-pressed="true"]')?.focus();
+  notice('本棚から削除しました。');
+}
+function details(meta, fromShelf = false) {
   const panel = H('div');
   const controls = H('p',undefined,'actions');
   const saved = state.books[meta.id];
@@ -132,6 +149,9 @@ function details(meta) {
   if (saved) controls.append(button('最初から読む',() => openWork(meta,{restart:true})));
   const favorite = button('',() => {
     state.favorites = state.favorites.includes(meta.id) ? state.favorites.filter(id => id !== meta.id) : [...state.favorites,meta.id];
+    if (state.favorites.includes(meta.id) && state.removedFromShelf?.includes(meta.id)) {
+      state.removedFromShelf = state.removedFromShelf.filter(id => id !== meta.id);
+    }
     save();
     refreshFavorite();
   });
@@ -157,6 +177,11 @@ function details(meta) {
   row('出典','青空文庫');
   const url = safeSource(meta.url);
   panel.append(cover(meta),controls,bibli);
+  if (fromShelf) {
+    const status = H('div');
+    status.setAttribute('role','alert');
+    panel.append(button('本棚から削除',() => removeFromShelf(meta,status)),status);
+  }
   if (url) panel.append(link('青空文庫の原文を開く',url));
   const cardURL = safeSource(meta.card);
   if (cardURL) panel.append(' · ',link('図書カード',cardURL));
@@ -267,7 +292,7 @@ function shelfCard(meta) {
   const action = state.impressions?.[meta.id] ? '感想を見る・編集' : '感想を書く';
   const impression = button(action,() => editImpression(meta,impression));
   impression.setAttribute('aria-label',meta.title + 'の' + action);
-  item.append(card(meta),impression);
+  item.append(card(meta,true),impression);
   return item;
 }
 function shelf() {
@@ -281,7 +306,8 @@ function shelf() {
   const ids = shelfTab === 'favorite' ? [...state.favorites].reverse()
     : Object.entries(state.books).filter(([,item]) => item.finished === (shelfTab === 'finished'))
       .sort((a,b) => b[1].updated-a[1].updated).map(([id]) => id);
-  const items = ids.map(id => byId.get(id)).filter(Boolean);
+  const removed = new Set(state.removedFromShelf);
+  const items = ids.filter(id => !removed.has(id)).map(id => byId.get(id)).filter(Boolean);
   main.append(tabs,H('h2',shelfLabels.find(([key])=>key===shelfTab)[1]));
   if (!items.length) {
     main.append(H('p','まだ作品がありません。','muted'));
@@ -512,6 +538,9 @@ async function openWork(meta,options={}) {
       position=0;
     }
     const saved=options.restart||options.anchor||!previous||locate(body.pages,previous)<0?0:previous.scroll;
+    if (state.removedFromShelf?.includes(meta.id)) {
+      state.removedFromShelf = state.removedFromShelf.filter(id => id !== meta.id);
+    }
     current={meta,body,position};
     dialog.close();
     history.replaceState(null,'',location.pathname+location.search);

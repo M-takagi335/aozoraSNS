@@ -1,5 +1,5 @@
 export const defaults = Object.freeze({ vertical: true, serif: true, size: 24, theme: 'sepia', line: 1.8, spacing: 0, ruby: true, progress: true });
-export const empty = () => ({ version: 1, last: null, books: {}, impressions: {}, quotes: {}, favorites: [], days: {}, settings: { ...defaults } });
+export const empty = () => ({ version: 1, last: null, books: {}, removedFromShelf: [], impressions: {}, quotes: {}, favorites: [], days: {}, settings: { ...defaults } });
 export const normalize = text => text.normalize('NFKC').toLowerCase().replace(/[ァ-ヶ]/g, c => String.fromCharCode(c.charCodeAt(0) - 96)).replace(/\s/g, '');
 export const percent = book => book?.finished ? 100 : book ? Math.min(99, Math.floor((book.position + 1) / book.total * 100)) : 0;
 export const canTurn = (offset, end, direction) => direction > 0 ? end - offset <= .5 : offset <= .5;
@@ -22,6 +22,8 @@ export function validState(s) {
       || !Array.isArray(s.favorites) || !s.favorites.every(id)) return false;
   if (s.impressions !== undefined && (!map(s.impressions)
       || !Object.entries(s.impressions).every(([key, value]) => id(key) && text(value)))) return false;
+  if (s.removedFromShelf !== undefined && (!Array.isArray(s.removedFromShelf)
+      || !s.removedFromShelf.every(id))) return false;
   const settings = s.settings;
   return ['vertical','serif','ruby','progress'].every(k => typeof settings[k] === 'boolean')
     && ['white','sepia','dark'].includes(settings.theme) && number(settings.size,16,36) && number(settings.line,1.2,3) && number(settings.spacing,0,.3)

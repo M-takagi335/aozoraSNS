@@ -35,3 +35,10 @@ test('作品ごとの感想を復元でき、古いバックアップにも対�
   assert.equal(validState({...oldBackup,impressions:{'001':42}}),false);
   assert.equal(validState({...oldBackup,impressions:{unknown:'感想'}}),false);
 });
+test('本棚から削除した作品の情報を検証し、古いバックアップにも対応する',()=>{
+  const {removedFromShelf,...oldBackup}=empty();
+  assert.equal(validState(oldBackup),true);
+  assert.equal(validState({...oldBackup,removedFromShelf:['000001']}),true);
+  assert.equal(validState({...oldBackup,removedFromShelf:['invalid']}),false);
+  assert.equal(validState({...oldBackup,removedFromShelf:{'000001':true}}),false);
+});
