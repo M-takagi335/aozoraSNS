@@ -33,6 +33,14 @@ class BuildTests(unittest.TestCase):
         self.assertEqual('未解決の外字',notes[0]['description'])
         self.assertEqual('舊字',decode('舊字'.encode('cp932')))
 
+    def test_resolved_gaiji_keeps_its_ruby(self):
+        tokens, _, notes = text_parts('題\n著\n\n※［＃「目＋匡」、第3水準1-88-81］《まぶた》。')
+        self.assertIn({'text':'眶','ruby':'まぶた'},tokens)
+        self.assertEqual([],notes)
+        parser = BookParser()
+        parser.feed('<div class="main_text"><ruby><rb><img alt="※(「目＋匡」、第3水準1-88-81)" class="gaiji" /></rb><rt>まぶた</rt></ruby>。</div>')
+        self.assertIn({'text':'眶','ruby':'まぶた'},parser.tokens)
+
     def test_copyright_roles(self):
         author = {'作品著作権フラグ':'なし','人物著作権フラグ':'なし','人物ID':'1','役割フラグ':'著者'}
         translator = {**author,'人物ID':'2','役割フラグ':'翻訳者'}

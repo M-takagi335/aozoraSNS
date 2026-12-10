@@ -13,7 +13,7 @@ from collections import defaultdict
 from html.parser import HTMLParser
 from pathlib import Path
 from urllib.request import urlopen
-from sources import Source, mirror, text_parts
+from sources import Source, gaiji_character, mirror, text_parts
 
 ROOT = Path(__file__).resolve().parent.parent
 CSV = 'https://www.aozora.gr.jp/index_pages/list_person_all_extended_utf8.zip'
@@ -56,8 +56,14 @@ class BookParser(HTMLParser):
             return
         if tag == 'img':
             alt = attrs.get('alt', '').strip()
-            self.notes.append({'image': attrs.get('src', ''), 'description': alt})
-            self.tokens.append({'text': '〔' + (alt or '原文の図版') + '〕'})
+            value = gaiji_character(alt) if 'gaiji' in classes or alt.startswith('※') else None
+            if not value:
+                self.notes.append({'image': attrs.get('src', ''), 'description': alt})
+            value = value or '〔' + (alt or '原文の図版') + '〕'
+            if self.in_ruby:
+                self.ruby[int(self.reading)] += value
+            elif not self.suppressed:
+                self.tokens.append({'text': value})
         if tag in {'rp', 'script', 'style'} or 'notes' in classes:
             self.suppressed.append(tag)
         if tag == 'ruby':
@@ -146,6 +152,8 @@ def sentences(tokens):
             left, right, token = spans[idx]
             if token.get('ruby') and left < boundary < right:
                 boundary = right
+                while boundary < len(text) and text[boundary] in CLOSERS:
+                    boundary += 1
             if right > start:
                 parts.append({**token, 'text': token['text'][max(0, start-left):boundary-left]})
             if right > boundary:

@@ -94,8 +94,21 @@ class Source:
                 raise ValueError('公式テキストZIPの構造を確認できません')
             return 'text', archive.read(files[0]), official_url
 
-MARKUP = re.compile(r'※［＃[^］]*］|［＃[^］]*］|｜[^《\n]+《[^》\n]+》|[一-龯々〆ヵヶ]+《[^》\n]+》')
+MARKUP = re.compile(r'※［＃[^］]*］(?:《[^》\n]+》)?|［＃[^］]*］|｜[^《\n]+《[^》\n]+》|[一-龯々〆ヵヶ]+《[^》\n]+》')
 DIVIDER = re.compile(r'(?m)^-{15,}\s*$')
+
+def gaiji_character(note):
+    code = re.search(r'(?<!\d)([12])-(\d{1,2})-(\d{1,2})(?!\d)', note)
+    if code:
+        plane, row, cell = map(int, code.groups())
+        if 1 <= row <= 94 and 1 <= cell <= 94:
+            raw = bytes(([0x8f] if plane == 2 else []) + [row+0xa0, cell+0xa0])
+            try:
+                return raw.decode('euc_jis_2004')
+            except UnicodeDecodeError:
+                pass
+    return None
+
 
 def text_parts(text):
     lines = text.replace('\r\n', '\n').replace('\r', '\n')
@@ -116,20 +129,15 @@ def text_parts(text):
         tokens.append({'text': content[offset:match.start()]})
         token = match.group()
         if token.startswith('※'):
-            note = token[3:-1]
-            code = re.search(r'([12])-(\d{1,2})-(\d{1,2})', note)
-            value = None
-            if code:
-                plane, row, cell = map(int, code.groups())
-                if 1 <= row <= 94 and 1 <= cell <= 94:
-                    raw = bytes(([0x8f] if plane == 2 else []) + [row+0xa0, cell+0xa0])
-                    try:
-                        value = raw.decode('euc_jis_2004')
-                    except UnicodeDecodeError:
-                        pass
+            notation, _, reading = token.partition('］')
+            note = notation[3:]
+            value = gaiji_character(note)
             if not value:
                 notes.append({'description': note})
-            tokens.append({'text': value or '〔' + note + '〕'})
+            rendered = {'text': value or '〔' + note + '〕'}
+            if reading:
+                rendered['ruby'] = reading[1:-1]
+            tokens.append(rendered)
         elif token.startswith('［＃'):
             note = token[2:-1]
             if '改ページ' in note or '改丁' in note:
