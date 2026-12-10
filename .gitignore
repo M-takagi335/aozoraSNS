@@ -1,0 +1,6 @@
+dist/
+dist.staging/
+.aozora-cache/
+.vercel/
+__pycache__/
+catalog-report.json

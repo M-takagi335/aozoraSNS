@@ -1,0 +1,1 @@
+{"name":"aozora-sns","private":true,"type":"module","scripts":{"test":"node --test tests/*.test.js","build":"python3 scripts/build.py"}}
