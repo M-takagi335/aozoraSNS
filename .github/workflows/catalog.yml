@@ -1,0 +1,54 @@
+name: 青空文庫カタログ
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '35 19 * * *'
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: aozora-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: npm test
+      - run: python -m unittest discover -s tests
+  refresh:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/cache@v4
+        with:
+          path: .aozora-cache
+          key: aozora-v1-${{ github.run_id }}
+          restore-keys: aozora-v1-
+      - run: python scripts/build.py --previous .aozora-cache/previous.json
+      - run: cp dist/data/catalog.json .aozora-cache/previous.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: catalog-report
+          path: catalog-report.json
+      - name: Vercel production deploy hook
+        env:
+          DEPLOY_HOOK: ${{ secrets.VERCEL_DEPLOY_HOOK }}
+        run: |
+          if [ -n "$DEPLOY_HOOK" ]; then
+            curl --silent --show-error --fail --max-time 25 --request POST "$DEPLOY_HOOK" > /dev/null
+          fi

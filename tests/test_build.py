@@ -1,0 +1,43 @@
+import sys
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
+from build import BookParser, decode, rights, sentences
+from sources import text_parts
+
+
+class BuildTests(unittest.TestCase):
+    def test_closing_marks_and_unterminated_tail(self):
+        source = '「『本文。』」\n次、次……！？。\n末尾'
+        pages = sentences([{'text': source}])
+        self.assertEqual(['「『本文。』」', '\n次、次……！？。', '\n末尾'], [p['text'] for p in pages])
+        self.assertEqual(source, ''.join(p['text'] for p in pages))
+
+    def test_verse_keeps_stanza(self):
+        self.assertEqual(2, len(sentences([{'text':'一行\n二行\n\n三行'}])))
+
+    def test_xhtml_ruby_metadata_and_untrusted_tags(self):
+        parser = BookParser()
+        parser.feed('<div class="main_text"><h3>序</h3><ruby><rb>舊字</rb><rp>（</rp><rt>きゅうじ</rt><rp>）</rp></ruby>。<script>bad()</script><img src="gaiji.png" alt="外字" /><br /><em>傍点</em></div><div class="bibliographical_information">入力：甲</div>')
+        pages = sentences(parser.tokens)
+        self.assertIn({'text':'舊字','ruby':'きゅうじ'},pages[0]['parts'])
+        self.assertNotIn('bad()', ''.join(p['text'] for p in pages))
+        self.assertIn('〔外字〕',pages[1]['text'])
+        self.assertEqual('入力：甲', ''.join(parser.metadata))
+
+    def test_text_readings_and_gaiji(self):
+        tokens, metadata, notes = text_parts('題名\n著者\n\n｜初春《はつはる》。※［＃未解決の外字］\n\n底本：原本')
+        self.assertIn({'text':'初春','ruby':'はつはる'},tokens)
+        self.assertEqual('底本：原本',metadata)
+        self.assertEqual('未解決の外字',notes[0]['description'])
+        self.assertEqual('舊字',decode('舊字'.encode('cp932')))
+
+    def test_copyright_roles(self):
+        author = {'作品著作権フラグ':'なし','人物著作権フラグ':'なし','人物ID':'1','役割フラグ':'著者'}
+        translator = {**author,'人物ID':'2','役割フラグ':'翻訳者'}
+        self.assertIsNone(rights([author,translator]))
+        self.assertIsNotNone(rights([author,{**translator,'人物著作権フラグ':'あり'}]))
+        self.assertIsNotNone(rights([author,{**translator,'作品著作権フラグ':'あり'}]))
+        self.assertIsNotNone(rights([{**author,'作品著作権フラグ':''}]))
+        self.assertIsNotNone(rights([translator]))

@@ -1,0 +1,29 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { canTurn, empty, locate, normalize, percent, validState, validateBody } from '../web/model.js';
+const page = {id:'a'.repeat(24)+'-1',position:0,offset:0,text:'本文。',parts:[{text:'本文。'}]};
+test('検索で全角、半角、かなを正規化する',()=>assert.equal(normalize(' ﾅﾂﾒ Ａ '),'なつめa'));
+test('長文の境界でのみページ送りできる',()=>{
+  assert.equal(canTurn(100,200,1),false);
+  assert.equal(canTurn(199,200,1),true);
+  assert.equal(canTurn(100,200,-1),false);
+  assert.equal(canTurn(0,200,-1),true);
+});
+test('更新後の位置は本文を照合し、一意に復元する',()=>{
+  const other={...page,text:'別の文。',id:'b'.repeat(24)+'-1'};
+  assert.equal(locate([other,{...page,offset:10}],page),1);
+  assert.equal(locate([other,{...page,offset:10},{...page,offset:20}],page),-1);
+  assert.equal(locate([other],page),-1);
+});
+test('進捗は読了まで100%にならない',()=>{
+  assert.equal(percent({position:0,total:1,finished:false}),99);
+  assert.equal(percent({finished:true}),100);
+});
+test('壊れたバックアップと本文を拒否する',()=>{
+  assert.equal(validState(empty()),true);
+  assert.equal(validState({...empty(),quotes:{bad:{}}}),false);
+  assert.equal(validState({...empty(),settings:{vertical:true}}),false);
+  const meta={id:'123',count:1};
+  assert.equal(validateBody({id:'123',pages:[page]},meta),true);
+  assert.equal(validateBody({id:'123',pages:[{...page,parts:[{text:'欠落'}]}]},meta),false);
+});
