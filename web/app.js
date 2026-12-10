@@ -226,6 +226,50 @@ function discovery() {
   input.addEventListener('input',() => { query.term=input.value; query.limit=24; results(); });
   results();
 }
+function editImpression(meta, trigger) {
+  const form = H('form',undefined,'impression-form');
+  const input = H('textarea');
+  input.id = 'impression';
+  input.rows = 6;
+  input.autofocus = true;
+  input.value = state.impressions?.[meta.id] ?? '';
+  const label = H('label','感想');
+  label.htmlFor = input.id;
+  const submit = H('button','感想を保存','primary');
+  submit.type = 'submit';
+  const error = H('p');
+  error.setAttribute('role','alert');
+  form.append(label,input,submit,error);
+  form.addEventListener('submit',event => {
+    event.preventDefault();
+    const impressions = {...state.impressions};
+    const value = input.value.trim();
+    if (value) impressions[meta.id] = value;
+    else delete impressions[meta.id];
+    const updated = {...state,impressions};
+    try {
+      writeState(updated);
+    } catch {
+      error.textContent = '感想を保存できませんでした。端末の空き容量を確認してください。';
+      return;
+    }
+    state = updated;
+    const action = value ? '感想を見る・編集' : '感想を書く';
+    trigger.textContent = action;
+    trigger.setAttribute('aria-label',meta.title + 'の' + action);
+    dialog.close();
+    notice(value ? '感想を保存しました。' : '感想を消去しました。');
+  });
+  showDialog(meta.title,form);
+}
+function shelfCard(meta) {
+  const item = H('div',undefined,'shelf-card');
+  const action = state.impressions?.[meta.id] ? '感想を見る・編集' : '感想を書く';
+  const impression = button(action,() => editImpression(meta,impression));
+  impression.setAttribute('aria-label',meta.title + 'の' + action);
+  item.append(card(meta),impression);
+  return item;
+}
 function shelf() {
   clear('本棚');
   const tabs = H('div',undefined,'actions');
@@ -239,7 +283,13 @@ function shelf() {
       .sort((a,b) => b[1].updated-a[1].updated).map(([id]) => id);
   const items = ids.map(id => byId.get(id)).filter(Boolean);
   main.append(tabs,H('h2',shelfLabels.find(([key])=>key===shelfTab)[1]));
-  main.append(items.length ? grid(items) : H('p','まだ作品がありません。','muted'));
+  if (!items.length) {
+    main.append(H('p','まだ作品がありません。','muted'));
+    return;
+  }
+  const works = H('div',undefined,'grid');
+  works.append(...items.map(shelfCard));
+  main.append(works);
 }
 function quotes() {
   clear('名文集');
@@ -352,7 +402,7 @@ function settings() {
   main.append(H('p','ブラウザの保存領域が削除される場合があります。読書データをバックアップできます。','muted'),
     button('バックアップを出力',downloadBackup),button('バックアップを読み込む',()=>upload.click()),upload,
     button('端末の読書データを消去',async()=>{
-      if (!confirm('読書記録、設定、お気に入りと取得済み本文を消去しますか？')) return;
+      if (!confirm('読書記録、感想、設定、お気に入りと取得済み本文を消去しますか？')) return;
       try {
         for (const id of await downloaded()) await removeDownload(id);
         writeState(empty());
@@ -385,7 +435,7 @@ function about() {
     H('h2','出典と利用規準'),link('青空文庫収録ファイルの取り扱い規準','https://www.aozora.gr.jp/guide/kijyunn.html'),
     H('p','作品ごとの出典、底本、入力者、校正者は作品情報に掲載します。'),
     H('h2','プライバシーポリシー'),
-    H('p','読書位置、閲覧履歴、お気に入り、設定、本文キャッシュは使用中のブラウザに保存されます。アプリから読書データを運営者へ送信する機能やアクセス解析はありません。配信サーバーには作品一覧や本文などの取得リクエストが届きます。外部リンクを開くと移動先のポリシーが適用されます。'),
+    H('p','読書位置、閲覧履歴、感想、お気に入り、設定、本文キャッシュは使用中のブラウザに保存されます。アプリから読書データを運営者へ送信する機能やアクセス解析はありません。配信サーバーには作品一覧や本文などの取得リクエストが届きます。外部リンクを開くと移動先のポリシーが適用されます。'),
     H('h2','ホーム画面に追加'),H('p','iOS は Safari の共有メニューから「ホーム画面に追加」、Android はブラウザのメニューからインストールできます。開いた本文は端末の保存領域が利用できる間、オフラインで読めます。'));
 }
 function render() {

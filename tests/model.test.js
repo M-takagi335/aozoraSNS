@@ -28,3 +28,10 @@ test('壊れたバックアップと本文を拒否する',()=>{
   assert.equal(validateBody({id:'123',pages:[page]},meta),true);
   assert.equal(validateBody({id:'123',pages:[{...page,parts:[{text:'欠落'}]}]},meta),false);
 });
+test('作品ごとの感想を復元でき、古いバックアップにも対応する',()=>{
+  const {impressions,...oldBackup}=empty();
+  assert.equal(validState(oldBackup),true);
+  assert.equal(validState({...oldBackup,impressions:{'001':'読書中の感想\n続きが楽しみ'}}),true);
+  assert.equal(validState({...oldBackup,impressions:{'001':42}}),false);
+  assert.equal(validState({...oldBackup,impressions:{unknown:'感想'}}),false);
+});
