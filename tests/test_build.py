@@ -3,7 +3,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
-from build import BookParser, decode, rights, sentences
+from build import BookParser, decode, legacy_html_parts, rights, sentences
 from sources import text_parts
 
 
@@ -40,6 +40,18 @@ class BuildTests(unittest.TestCase):
         parser = BookParser()
         parser.feed('<div class="main_text"><ruby><rb><img alt="※(「目＋匡」、第3水準1-88-81)" class="gaiji" /></rb><rt>まぶた</rt></ruby>。</div>')
         self.assertIn({'text':'眶','ruby':'まぶた'},parser.tokens)
+
+    def test_legacy_html_keeps_chapter_and_separates_colophon(self):
+        html = '<BODY><H2>著者</H2><H1>作品</H1><H3>序</H3><P>旧字《きゅうじ》。<BR>二行目。<BR>底本：原本</P></BODY>'
+        tokens, metadata, _ = legacy_html_parts(html)
+        self.assertIn({'text':'旧字','ruby':'きゅうじ'},tokens)
+        self.assertIn('序',''.join(token['text'] for token in tokens))
+        self.assertNotIn('底本',''.join(token['text'] for token in tokens))
+        self.assertTrue(metadata.startswith('底本：原本'))
+
+    def test_title_only_work_uses_its_actual_text(self):
+        tokens, _, _ = text_parts('表題\n――副題――\n著者\n\n［＃この作品は表題と副題のみで、本文はありません。］\n\n底本：原本')
+        self.assertEqual([{'text':'表題\n――副題――'}],tokens)
 
     def test_copyright_roles(self):
         author = {'作品著作権フラグ':'なし','人物著作権フラグ':'なし','人物ID':'1','役割フラグ':'著者'}

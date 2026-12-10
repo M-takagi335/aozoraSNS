@@ -123,6 +123,14 @@ def text_parts(text):
         header, separator, rest = content.partition('\n\n')
         if separator and len(header.splitlines()) <= 5:
             content = rest
+    tokens, notes = inline_parts(content)
+    if not any(token['text'].strip() for token in tokens) and '［＃この作品は表題と副題のみで、本文はありません。］' in content:
+        header = [line for line in lines.splitlines()[:3] if line.strip()]
+        if len(header) >= 2:
+            tokens = [{'text':'\n'.join(header[:2])}]
+    return tokens, metadata, notes
+
+def inline_parts(content):
     tokens, notes = [], []
     offset = 0
     for match in MARKUP.finditer(content):
@@ -162,4 +170,4 @@ def text_parts(text):
             tokens.append({'text':text,'ruby':ruby})
         offset = match.end()
     tokens.append({'text':content[offset:]})
-    return tokens, metadata, notes
+    return tokens, notes

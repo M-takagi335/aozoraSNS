@@ -13,7 +13,7 @@ from collections import defaultdict
 from html.parser import HTMLParser
 from pathlib import Path
 from urllib.request import urlopen
-from sources import Source, gaiji_character, mirror, text_parts
+from sources import Source, gaiji_character, inline_parts, mirror, text_parts
 
 ROOT = Path(__file__).resolve().parent.parent
 CSV = 'https://www.aozora.gr.jp/index_pages/list_person_all_extended_utf8.zip'
@@ -118,6 +118,30 @@ class BookParser(HTMLParser):
         else:
             self.tokens.append({'text': data, **({'emphasis': True} if self.emphasis else {})})
 
+def legacy_html_parts(html):
+    """Early official HTML has a byline followed by body text and a plain-text colophon."""
+    body = re.search(r'<body\b[^>]*>(.*?)</body\s*>', html, re.I | re.S)
+    if not body:
+        return [], '', []
+    content, headings = re.subn(r'\A\s*(?:<h[12]\b[^>]*>.*?</h[12]>\s*){2}', '', body[1], count=1, flags=re.I | re.S)
+    if not headings:
+        return [], '', []
+    content = re.sub(r'</p\s*>', '<br><br>', content, flags=re.I)
+    content = re.sub(r'<a\s+name=["\']?ANK1\b[^>]*>', '<br>［＃書誌注記開始］', content, count=1, flags=re.I)
+    parser = BookParser()
+    parser.feed('<div class="main_text">' + content + '</div>')
+    plain = ''.join(token['text'] for token in parser.tokens)
+    footer = re.search(r'(?m)^[ \u3000]*(?:底本[：:]|［＃書誌注記開始］)', plain)
+    if not footer:
+        return [], '', []
+    text = plain[:footer.start()]
+    metadata = plain[footer.start():].replace('［＃書誌注記開始］', '').strip()
+    tokens, notes = inline_parts(text)
+    if '本文中の※' in metadata:
+        notes.append({'description':'原文に外字表があります。本文の※と出典を参照してください。'})
+    return tokens, metadata, notes + parser.notes
+
+
 def decode(raw):
     encodings = ('utf-8-sig', 'cp932', 'shift_jisx0213', 'euc_jp')
     if re.search(br'(?:shift[-_]jis|windows-31j)', raw[:2048], re.I):
@@ -204,9 +228,12 @@ def book(rows, source):
     get = lambda name: (row.get(name) or '').strip()
     kind, raw, url = source.read(row)
     if kind == 'html':
+        html = decode(raw)
         parser = BookParser()
-        parser.feed(decode(raw))
+        parser.feed(html)
         tokens, bibliography, notes = parser.tokens, ''.join(parser.metadata).strip(), parser.notes
+        if not tokens:
+            tokens, bibliography, notes = legacy_html_parts(html)
     else:
         tokens, bibliography, notes = text_parts(decode(raw))
     pages = sentences(tokens)
