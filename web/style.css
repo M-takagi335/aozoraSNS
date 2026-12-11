@@ -65,7 +65,8 @@ html.reading { overscroll-behavior: none; overflow: hidden }
 #controls button { color: inherit; background: transparent }
 #work-title { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-family: var(--serif) }
 .reader-bottom { align-items: stretch; flex-direction: column; padding-bottom: max(.65rem, env(safe-area-inset-bottom)); border-top: 1px solid var(--line) }
-#heart { align-self: end; font-size: 1.4rem; min-width: 44px }
+.reader-note-actions { display: flex; justify-content: space-between; gap: .45rem }
+#heart { font-size: 1.4rem; min-width: 44px }
 .steps { display: flex; justify-content: space-between }
 #position-label { font-variant-numeric: tabular-nums }
 @media (max-width: 36rem) { .searchbar { grid-template-columns: 1fr 1fr } .searchbar input { grid-column: 1 / -1 } .grid { grid-template-columns: repeat(2, minmax(0, 1fr)) } .masthead { gap: .2rem } }
@@ -73,9 +74,8 @@ html.reading { overscroll-behavior: none; overflow: hidden }
 
 #surface { user-select: none; -webkit-user-select: none; }
 
-.shelf-card { display: grid; grid-template-rows: 1fr auto; gap: .45rem; min-width: 0 }
-.impression-form { display: grid; gap: .6rem; margin-bottom: .75rem }
-.impression-form textarea { width: 100%; min-height: 6rem; resize: vertical; font: inherit; color: inherit; background: var(--paper); border: 1px solid var(--line); border-radius: .35rem; padding: .65rem }
-.impression-form button { justify-self: start }
-.impression-form p { margin: 0 }
-.impression-form p:empty { display: none }
+.book-note-form { display: grid; gap: .6rem; margin-block: 1rem }
+.book-note-form textarea { width: 100%; min-height: 14rem; resize: vertical; font: inherit; color: inherit; background: var(--paper); border: 1px solid var(--line); border-radius: .35rem; padding: .65rem }
+.book-note-form button { justify-self: start }
+.book-note-form p { margin: 0 }
+.book-note-form p:empty { display: none }

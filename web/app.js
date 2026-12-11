@@ -126,7 +126,7 @@ function safeSource(value) {
 }
 function removeFromShelf(meta, status) {
   if (!confirm(`「${meta.title}」を本棚から削除しますか？
-読書記録と感想は残ります。作品を読み直すと本棚に戻ります。`)) return;
+読書記録、感想、読書メモは残ります。作品を読み直すと本棚に戻ります。`)) return;
   const updated = {...state, removedFromShelf:[...(state.removedFromShelf ?? []),meta.id],
     last:state.last === meta.id ? null : state.last};
   try {
@@ -180,7 +180,8 @@ function details(meta, fromShelf = false) {
   if (fromShelf) {
     const status = H('div');
     status.setAttribute('role','alert');
-    panel.append(button('本棚から削除',() => removeFromShelf(meta,status)),status);
+    panel.append(bookNoteForm(meta,'impressions','感想'),bookNoteForm(meta,'readingNotes','読書メモ'),
+      button('本棚から削除',() => removeFromShelf(meta,status)),status);
   }
   if (url) panel.append(link('青空文庫の原文を開く',url));
   const cardURL = safeSource(meta.card);
@@ -251,49 +252,37 @@ function discovery() {
   input.addEventListener('input',() => { query.term=input.value; query.limit=24; results(); });
   results();
 }
-function editImpression(meta, trigger) {
-  const form = H('form',undefined,'impression-form');
+function bookNoteForm(meta, key, name) {
+  const form = H('form',undefined,'book-note-form');
   const input = H('textarea');
-  input.id = 'impression';
-  input.rows = 6;
-  input.autofocus = true;
-  input.value = state.impressions?.[meta.id] ?? '';
-  const label = H('label','感想');
+  input.id = key;
+  input.rows = 12;
+  input.value = state[key]?.[meta.id] ?? '';
+  const label = H('label',name);
   label.htmlFor = input.id;
-  const submit = H('button','感想を保存','primary');
+  const submit = H('button',name + 'を保存','primary');
   submit.type = 'submit';
-  const error = H('p');
-  error.setAttribute('role','alert');
-  form.append(label,input,submit,error);
+  const status = H('p');
+  status.setAttribute('role','status');
+  form.append(label,input,submit,status);
+  input.addEventListener('input',() => { status.textContent = ''; });
   form.addEventListener('submit',event => {
     event.preventDefault();
-    const impressions = {...state.impressions};
-    const value = input.value.trim();
-    if (value) impressions[meta.id] = value;
-    else delete impressions[meta.id];
-    const updated = {...state,impressions};
+    const entries = {...state[key]};
+    const value = input.value;
+    if (value.trim()) entries[meta.id] = value;
+    else delete entries[meta.id];
+    const updated = {...state,[key]:entries};
     try {
       writeState(updated);
     } catch {
-      error.textContent = '感想を保存できませんでした。端末の空き容量を確認してください。';
+      status.textContent = name + 'を保存できませんでした。端末の空き容量を確認してください。';
       return;
     }
     state = updated;
-    const action = value ? '感想を見る・編集' : '感想を書く';
-    trigger.textContent = action;
-    trigger.setAttribute('aria-label',meta.title + 'の' + action);
-    dialog.close();
-    notice(value ? '感想を保存しました。' : '感想を消去しました。');
+    status.textContent = name + 'を保存しました。';
   });
-  showDialog(meta.title,form);
-}
-function shelfCard(meta) {
-  const item = H('div',undefined,'shelf-card');
-  const action = state.impressions?.[meta.id] ? '感想を見る・編集' : '感想を書く';
-  const impression = button(action,() => editImpression(meta,impression));
-  impression.setAttribute('aria-label',meta.title + 'の' + action);
-  item.append(card(meta,true),impression);
-  return item;
+  return form;
 }
 function shelf() {
   clear('本棚');
@@ -314,7 +303,7 @@ function shelf() {
     return;
   }
   const works = H('div',undefined,'grid');
-  works.append(...items.map(shelfCard));
+  works.append(...items.map(meta => card(meta,true)));
   main.append(works);
 }
 function quotes() {
@@ -428,7 +417,7 @@ function settings() {
   main.append(H('p','ブラウザの保存領域が削除される場合があります。読書データをバックアップできます。','muted'),
     button('バックアップを出力',downloadBackup),button('バックアップを読み込む',()=>upload.click()),upload,
     button('端末の読書データを消去',async()=>{
-      if (!confirm('読書記録、感想、設定、お気に入りと取得済み本文を消去しますか？')) return;
+      if (!confirm('読書記録、感想、読書メモ、設定、お気に入りと取得済み本文を消去しますか？')) return;
       try {
         for (const id of await downloaded()) await removeDownload(id);
         writeState(empty());
@@ -461,7 +450,7 @@ function about() {
     H('h2','出典と利用規準'),link('青空文庫収録ファイルの取り扱い規準','https://www.aozora.gr.jp/guide/kijyunn.html'),
     H('p','作品ごとの出典、底本、入力者、校正者は作品情報に掲載します。'),
     H('h2','プライバシーポリシー'),
-    H('p','読書位置、閲覧履歴、感想、お気に入り、設定、本文キャッシュは使用中のブラウザに保存されます。アプリから読書データを運営者へ送信する機能やアクセス解析はありません。配信サーバーには作品一覧や本文などの取得リクエストが届きます。外部リンクを開くと移動先のポリシーが適用されます。'),
+    H('p','読書位置、閲覧履歴、感想、読書メモ、お気に入り、設定、本文キャッシュは使用中のブラウザに保存されます。アプリから読書データを運営者へ送信する機能やアクセス解析はありません。配信サーバーには作品一覧や本文などの取得リクエストが届きます。外部リンクを開くと移動先のポリシーが適用されます。'),
     H('h2','ホーム画面に追加'),H('p','iOS は Safari の共有メニューから「ホーム画面に追加」、Android はブラウザのメニューからインストールできます。開いた本文は端末の保存領域が利用できる間、オフラインで読めます。'));
 }
 function render() {
@@ -620,6 +609,9 @@ function completed() {
 }
 $('leave').onclick=()=>{save();hideReader();navigate('shelf');};
 $('work-title').onclick=()=>details(current.meta);
+$('reading-note').onclick=()=>{
+  if (active() && menu) showDialog(current.meta.title,bookNoteForm(current.meta,'readingNotes','読書メモ'));
+};
 $('reading-settings').onclick=()=>{const content=H('div');preferences(content);showDialog('読書設定',content);};
 $('previous').onclick=()=>io.advance(-1);
 $('next').onclick=()=>io.advance(1);

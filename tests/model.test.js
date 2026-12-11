@@ -42,3 +42,10 @@ test('本棚から削除した作品の情報を検証し、古いバックア�
   assert.equal(validState({...oldBackup,removedFromShelf:['invalid']}),false);
   assert.equal(validState({...oldBackup,removedFromShelf:{'000001':true}}),false);
 });
+test('読書メモと感想は個別に保存でき、読書メモのないバックアップも読み込める',()=>{
+  const {readingNotes,...oldBackup}=empty();
+  assert.equal(validState(oldBackup),true);
+  assert.equal(validState({...oldBackup,impressions:{'001':'感想'},readingNotes:{'001':'前半\n後半'}}),true);
+  assert.equal(validState({...oldBackup,readingNotes:{'001':[]}}),false);
+  assert.equal(validState({...oldBackup,readingNotes:{invalid:'メモ'}}),false);
+});
